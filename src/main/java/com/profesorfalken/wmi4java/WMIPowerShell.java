@@ -19,13 +19,14 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import com.profesorfalken.jpowershell.PowerShell;
 import com.profesorfalken.jpowershell.PowerShellNotAvailableException;
 import com.profesorfalken.jpowershell.PowerShellResponse;
 
 /**
- * WMI Stub implementation based in PowerShell (jPowerShell)
+ * WMI stub implementation based on PowerShell (jPowerShell).
  *
  * @author Javier Garcia Alonso
  */
@@ -34,104 +35,165 @@ class WMIPowerShell implements WMIStub {
     private static final String NAMESPACE_PARAM = "-Namespace ";
     private static final String COMPUTERNAME_PARAM = "-ComputerName ";
     private static final String GETWMIOBJECT_COMMAND = "Get-WMIObject ";
+    private static final String EXCLUDE_INTERNAL_PROPERTIES = " -ExcludeProperty \"_*\"";
+
+    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+
+    /**
+     * Maximum time PowerShell may run. Override with the
+     * {@code wmi4java.powershellTimeoutMillis} system property.
+     */
+    private static final long POWERSHELL_TIMEOUT_MILLIS = resolveTimeout();
+
+    @Override
+    public String listClasses(String namespace, String computerName) throws WMIException {
+        return executeCommand(buildListClassesCommand(namespace, computerName));
+    }
+
+    @Override
+    public String listProperties(String wmiClass, String namespace, String computerName)
+            throws WMIException {
+        return executeCommand(buildListPropertiesCommand(wmiClass, namespace, computerName));
+    }
+
+    @Override
+    public String listObject(String wmiClass, String namespace, String computerName)
+            throws WMIException {
+        return executeCommand(buildListObjectCommand(wmiClass, namespace, computerName));
+    }
+
+    @Override
+    public String queryObject(String wmiClass, List<String> wmiProperties,
+            List<String> conditions, String namespace, String computerName) throws WMIException {
+        return executeCommand(buildQueryCommand(
+                wmiClass, wmiProperties, conditions, namespace, computerName));
+    }
+
+    static String buildListClassesCommand(String namespace, String computerName) {
+        return baseCommand(namespace, computerName)
+                + "-List | Select-Object -ExpandProperty Name | Sort-Object";
+    }
+
+    static String buildListPropertiesCommand(String wmiClass, String namespace,
+            String computerName) {
+        return initCommand(wmiClass, namespace, computerName)
+                + " | Select-Object *" + EXCLUDE_INTERNAL_PROPERTIES
+                + " | Get-Member | Select-Object -ExpandProperty Name";
+    }
+
+    static String buildListObjectCommand(String wmiClass, String namespace,
+            String computerName) {
+        return initCommand(wmiClass, namespace, computerName)
+                + " | Select-Object *" + EXCLUDE_INTERNAL_PROPERTIES
+                + " | Format-List *";
+    }
+
+    static String buildQueryCommand(String wmiClass, List<String> wmiProperties,
+            List<String> conditions, String namespace, String computerName) {
+        StringBuilder command = new StringBuilder(
+                initCommand(wmiClass, namespace, computerName));
+
+        if (conditions != null) {
+            for (String condition : conditions) {
+                validateCondition(condition);
+                command.append(" | Where-Object -FilterScript {")
+                        .append(condition).append("}");
+            }
+        }
+
+        List<String> properties = (wmiProperties == null || wmiProperties.isEmpty())
+                ? Collections.singletonList("*") : wmiProperties;
+
+        if (!"*".equals(properties.get(0)) || properties.size() > 1) {
+            for (String property : properties) {
+                validateIdentifier(property, "WMI property");
+            }
+        }
+
+        command.append(" | Select-Object ")
+                .append(WMI4JavaUtil.join(", ", properties))
+                .append(EXCLUDE_INTERNAL_PROPERTIES)
+                .append(" | Format-List *");
+        return command.toString();
+    }
 
     private static String executeCommand(String command) throws WMIException {
-        String commandResponse = null;
-        PowerShell powerShell = null;
-        try {
-            powerShell = PowerShell.openSession();
+        try (PowerShell powerShell = PowerShell.openSession()) {
             Map<String, String> config = new HashMap<String, String>();
-            config.put("maxWait", "20000");
-            PowerShellResponse psResponse = powerShell.configuration(config).executeCommand(command);
+            config.put("maxWait", String.valueOf(POWERSHELL_TIMEOUT_MILLIS));
 
-            if (psResponse.isError()) {
+            PowerShellResponse response = powerShell.configuration(config)
+                    .executeCommand(command);
+
+            if (response.isTimeout()) {
+                throw new WMIException("PowerShell command timed out after "
+                        + POWERSHELL_TIMEOUT_MILLIS + " ms");
+            }
+            if (response.isError()) {
                 throw new WMIException("WMI operation finished in error: "
-                        + psResponse.getCommandOutput());
+                        + response.getCommandOutput());
             }
 
-            commandResponse = psResponse.getCommandOutput().trim();
-
-            powerShell.close();
+            return response.getCommandOutput().trim();
         } catch (PowerShellNotAvailableException ex) {
             throw new WMIException(ex.getMessage(), ex);
-        } finally {
-            if (powerShell != null) {
-                powerShell.close();
-            }
         }
-
-        return commandResponse;
     }
 
-    public String listClasses(String namespace, String computerName) throws WMIException {
-        String namespaceString = "";
+    private static String baseCommand(String namespace, String computerName) {
+        StringBuilder command = new StringBuilder(GETWMIOBJECT_COMMAND);
+        appendConnectionOptions(command, namespace, computerName);
+        return command.toString();
+    }
+
+    private static String initCommand(String wmiClass, String namespace, String computerName) {
+        validateIdentifier(wmiClass, "WMI class");
+        StringBuilder command = new StringBuilder(GETWMIOBJECT_COMMAND);
+        command.append(wmiClass).append(" ");
+        appendConnectionOptions(command, namespace, computerName);
+        return command.toString();
+    }
+
+    private static void appendConnectionOptions(StringBuilder command,
+            String namespace, String computerName) {
         if (!"*".equals(namespace)) {
-            namespaceString += NAMESPACE_PARAM + namespace;
+            validateConnectionPart(namespace, "namespace");
+            command.append(NAMESPACE_PARAM).append(namespace).append(" ");
         }
-
-        return executeCommand(GETWMIOBJECT_COMMAND
-                + namespaceString + " -List | Sort Name");
+        if (computerName != null && !computerName.isEmpty()) {
+            validateConnectionPart(computerName, "computerName");
+            command.append(COMPUTERNAME_PARAM).append(computerName).append(" ");
+        }
     }
 
-    public String listProperties(String wmiClass, String namespace, String computerName) throws WMIException {
-    	String command = initCommand(wmiClass, namespace, computerName);
-
-        command += " | ";
-
-        command += "Select-Object * -excludeproperty \"_*\" | ";
-
-        command += "Get-Member | select name | format-table -hidetableheader";
-
-        return executeCommand(command);
+    private static void validateConnectionPart(String value, String description) {
+        if (value == null || value.indexOf('"') >= 0
+                || value.indexOf('\r') >= 0
+                || value.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException(
+                    description + " contains invalid characters: " + value);
+        }
     }
 
-    public String listObject(String wmiClass, String namespace, String computerName) throws WMIException {
-    	String command = initCommand(wmiClass, namespace, computerName);
-
-        command += " | ";
-
-        command += "Select-Object * -excludeproperty \"_*\" | ";
-
-        command += "Format-List *";
-
-        return executeCommand(command);
+    private static void validateIdentifier(String value, String description) {
+        if (value == null || !IDENTIFIER.matcher(value).matches()) {
+            throw new IllegalArgumentException(description + " is not a valid WMI identifier: "
+                    + value);
+        }
     }
 
-    public String queryObject(String wmiClass, List<String> wmiProperties, List<String> conditions, String namespace, String computerName) throws WMIException {
-        String command = initCommand(wmiClass, namespace, computerName);
-        		
-        List<String> usedWMIProperties;
-        if (wmiProperties == null || wmiProperties.isEmpty()) {
-            usedWMIProperties = Collections.singletonList("*");
-        } else {
-            usedWMIProperties = wmiProperties;
+    private static void validateCondition(String condition) {
+        if (condition == null || condition.trim().isEmpty()) {
+            throw new IllegalArgumentException("PowerShell filter must not be empty");
         }
-
-        command += " | ";
-
-        command += "Select-Object " + WMI4JavaUtil.join(", ", usedWMIProperties) + " -excludeproperty \"_*\" | ";
-
-        if (conditions != null && !conditions.isEmpty()) {
-            for (String condition : conditions) {
-                command += "Where-Object -FilterScript {" + condition + "} | ";
-            }
+        if (condition.indexOf('\r') >= 0 || condition.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException(
+                    "PowerShell filter must not contain line breaks: " + condition);
         }
-
-        command += "Format-List *";
-
-        return executeCommand(command);
     }
-    
-    private String initCommand (String wmiClass, String namespace, String computerName) {
-    	String command = GETWMIOBJECT_COMMAND + wmiClass + " ";
 
-        if (!"*".equals(namespace)) {
-            command += NAMESPACE_PARAM + namespace + " ";
-        }
-        if (!computerName.isEmpty()) {
-            command += COMPUTERNAME_PARAM + computerName + " ";
-        }
-        
-        return command;
+    private static long resolveTimeout() {
+        long timeout = Long.getLong("wmi4java.powershellTimeoutMillis", 20000L);
+        return timeout > 0 ? timeout : 20000L;
     }
 }

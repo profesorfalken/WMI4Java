@@ -18,376 +18,399 @@ package com.profesorfalken.wmi4java;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Class that allows to get WMI information. <br>
- * It should be instantiated using an static method and can be easily configured
+ * It should be instantiated using a static method and can be easily configured
  * using chained methods.
  * <p>
- *
- * Ex:
+ * Example:
  * <code>WMI4Java.get().computerName(".").namespace("root/cimv2").getWMIObject("Win32_BaseBoard");</code>
  * <p>
- * The default computername will be . and the default namespace root/cimv2
+ * The default computer name is {@code .} and the default namespace is
+ * {@code root/cimv2}.
  * <p>
- * 
- * All method will return an unchecked exception of type {@link WMIException} that can 
- * be optionally handled (thanks to <b>guilhermeoc97</b> for proposing an exception mechanism).<p>
- *
- * It supports two implementations: <br>
- * -One based on PowerShell console (see project jPowerShell)<br>
- * -The other based on a VB script (many thanks to Scriptomatic tool!)
+ * All methods throw the unchecked {@link WMIException}, so it can be handled
+ * optionally.
  * <p>
+ * It supports two engines:
+ * <ul>
+ * <li>PowerShell, through the jPowerShell project</li>
+ * <li>VBScript, through {@code cscript.exe}</li>
+ * </ul>
  *
- * But default it will use PowerShell but we can force an specific engine
- * easily.
+ * Instances are mutable and are not thread-safe. Create one instance per
+ * thread or synchronize access when reusing the fluent configuration.
  *
  * @see <a href="https://github.com/profesorfalken/jPowerShell">jPowerShell</a>
- * @see <a href=
- *      "https://technet.microsoft.com/fr-fr/scriptcenter/dd939957.aspx">Scriptomatic
- *      v2</a>
- *
  * @author Javier Garcia Alonso
  */
 public class WMI4Java {
 
-	private static final String NEWLINE_REGEX = "\\r?\\n";
-	private static final String SPACE_REGEX = "\\s+";
+    private static final String NEWLINE_REGEX = "\\r?\\n";
+    private static final String OBJECT_SEPARATOR_REGEX = "\\r?\\n\\s*\\r?\\n";
 
-	private static final String GENERIC_ERROR_MSG = "Error calling WMI4Java";
+    private String namespace = "*";
+    private String computerName = ".";
+    private boolean forceVBEngine = false;
 
-	private String namespace = "*";
-	private String computerName = ".";
-	private boolean forceVBEngine = false;
+    private final WMIStub stub;
 
-	List<String> properties = null;
-	List<String> filters = null;
+    private List<String> properties = null;
+    private List<String> filters = null;
 
-	// Private constructor. Must be instantiated statically
-	private WMI4Java() {
-	}
+    // Private constructor. Instances must be created with get().
+    private WMI4Java() {
+        this(null);
+    }
 
-	// Get the engine used to retrieve WMI data
-	private WMIStub getWMIStub() {
-		if (this.forceVBEngine) {
-			return new WMIVBScript();
-		} else {
-			return new WMIPowerShell();
-		}
-	}
+    // Visible for tests so that a fake stub can be injected.
+    WMI4Java(WMIStub stub) {
+        this.stub = stub;
+    }
 
-	/**
-	 * Static creation of instance
-	 *
-	 * @return WMI4Java
-	 */
-	public static WMI4Java get() {
-		return new WMI4Java();
-	}
+    private WMIStub getWMIStub() {
+        if (stub != null) {
+            return stub;
+        }
+        if (this.forceVBEngine) {
+            return new WMIVBScript();
+        }
+        return new WMIPowerShell();
+    }
 
-	/**
-	 * Set an specific namespace <br>
-	 *
-	 * By default it uses root/cimv2 namespace
-	 *
-	 * @param namespace
-	 *            used namespace. Ex "root/WMI"
-	 * @return object instance used to chain calls
-	 */
-	public WMI4Java namespace(String namespace) {
-		this.namespace = namespace;
-		return this;
-	}
+    /**
+     * Static creation of instance.
+     *
+     * @return a new WMI4Java instance
+     */
+    public static WMI4Java get() {
+        return new WMI4Java();
+    }
 
-	/**
-	 * Set an specific computer name <br>
-	 *
-	 * By default it uses .
-	 *
-	 * @param computerName
-	 * @return object instance used to chain calls
-	 */
-	public WMI4Java computerName(String computerName) {
-		this.computerName = computerName;
-		return this;
-	}
+    /**
+     * Sets a specific namespace. The default namespace is {@code root/cimv2}.
+     *
+     * @param namespace namespace to use, for example {@code root/WMI}
+     * @return this instance, for call chaining
+     * @throws IllegalArgumentException if the namespace is empty or contains
+     * invalid characters
+     */
+    public WMI4Java namespace(String namespace) {
+        if (namespace == null || namespace.trim().isEmpty()) {
+            throw new IllegalArgumentException("namespace must not be empty");
+        }
+        String value = namespace.trim();
+        validateConnectionPart(value, "namespace");
+        this.namespace = value;
+        return this;
+    }
 
-	/**
-	 * Forces the use of PowerShell engine in order to query WMI
-	 *
-	 * @return object instance used to chain calls
-	 */
-	public WMI4Java PowerShellEngine() {
-		this.forceVBEngine = false;
-		return this;
-	}
+    /**
+     * Sets a specific computer name. The default computer name is {@code .}.
+     *
+     * @param computerName target computer; empty means the local computer
+     * @return this instance, for call chaining
+     * @throws IllegalArgumentException if the name contains invalid characters
+     */
+    public WMI4Java computerName(String computerName) {
+        if (computerName == null) {
+            throw new IllegalArgumentException("computerName must not be null");
+        }
+        String value = computerName.trim();
+        if (value.isEmpty()) {
+            value = ".";
+        }
+        validateConnectionPart(value, "computerName");
+        this.computerName = value;
+        return this;
+    }
 
-	/**
-	 * Forces the use of VBS engine in order to query WMI
-	 *
-	 * @return object instance used to chain calls
-	 */
-	public WMI4Java VBSEngine() {
-		this.forceVBEngine = true;
-		return this;
-	}
+    /**
+     * Forces the use of the PowerShell engine.
+     *
+     * @return this instance, for call chaining
+     */
+    public WMI4Java PowerShellEngine() {
+        this.forceVBEngine = false;
+        return this;
+    }
 
-	/**
-	 * Sets the list of required object properties.
-	 *
-	 * @param properties
-	 *            list with the name of the properties we want to extract
-	 * @return object instance used to chain calls
-	 */
-	public WMI4Java properties(List<String> properties) {
-		this.properties = properties;
-		return this;
-	}
+    /**
+     * Forces the use of the VBScript engine.
+     *
+     * @return this instance, for call chaining
+     */
+    public WMI4Java VBSEngine() {
+        this.forceVBEngine = true;
+        return this;
+    }
 
-	/**
-	 * Sets the list of used filters when performing WMI query.
-	 *
-	 * @param filters
-	 *            list with the different filters to apply
-	 * @return object instance used to chain calls
-	 */
-	public WMI4Java filters(List<String> filters) {
-		this.filters = filters;
-		return this;
-	}
+    /**
+     * Sets the list of required object properties.
+     *
+     * @param properties list with the names of the properties to extract, or
+     * {@code null} to retrieve all of them
+     * @return this instance, for call chaining
+     * @throws IllegalArgumentException if the list contains a null or empty
+     * property name
+     */
+    public WMI4Java properties(List<String> properties) {
+        if (properties == null) {
+            this.properties = null;
+            return this;
+        }
+        List<String> copy = new ArrayList<String>(properties.size());
+        for (String property : properties) {
+            if (property == null || property.trim().isEmpty()) {
+                throw new IllegalArgumentException("property names must not be empty");
+            }
+            copy.add(property.trim());
+        }
+        this.properties = copy;
+        return this;
+    }
 
-	/**
-	 * Query and list the WMI classes
-	 *
-	 * @see <a href=
-	 *      "https://msdn.microsoft.com/fr-fr/library/windows/desktop/aa394554(v=vs.85).aspx">WMI
-	 *      Classes - MSDN</a>
-	 * @return a list with the name of existing classes in the system
-	 */
-	public List<String> listClasses() throws WMIException {
-		List<String> wmiClasses = new ArrayList<String>();
-		String rawData;
-		try {
-			rawData = getWMIStub().listClasses(this.namespace, this.computerName);
+    /**
+     * Sets the list of filters used when performing the WMI query.
+     *
+     * @param filters filters to apply, or {@code null} for no filtering
+     * @return this instance, for call chaining
+     * @throws IllegalArgumentException if the list contains a null or empty
+     * filter
+     */
+    public WMI4Java filters(List<String> filters) {
+        if (filters == null) {
+            this.filters = null;
+            return this;
+        }
+        List<String> copy = new ArrayList<String>(filters.size());
+        for (String filter : filters) {
+            if (filter == null || filter.trim().isEmpty()) {
+                throw new IllegalArgumentException("filters must not be empty");
+            }
+            copy.add(filter.trim());
+        }
+        this.filters = copy;
+        return this;
+    }
 
-			String[] dataStringLines = rawData.split(NEWLINE_REGEX);
+    /**
+     * Queries and lists the WMI classes.
+     *
+     * @return a sorted list with the names of the existing classes
+     * @throws WMIException if the query fails
+     */
+    public List<String> listClasses() throws WMIException {
+        List<String> wmiClasses = new ArrayList<String>();
 
-			for (String line : dataStringLines) {
-				if (!line.isEmpty() && !line.startsWith("_")) {
-					String[] infos = line.split(SPACE_REGEX);
-					wmiClasses.addAll(Arrays.asList(infos));
-				}
-			}
+        try {
+            String rawData = getWMIStub().listClasses(this.namespace, this.computerName);
 
-			// Normalize results: remove duplicates and sort the list
-			Set<String> hs = new HashSet<String>();
-			hs.addAll(wmiClasses);
-			wmiClasses.clear();
-			wmiClasses.addAll(hs);
+            if (rawData != null) {
+                for (String line : rawData.split(NEWLINE_REGEX)) {
+                    String className = line.trim();
+                    if (!className.isEmpty() && !className.startsWith("_")) {
+                        wmiClasses.add(className);
+                    }
+                }
+            }
 
-		} catch (Exception ex) {
-			Logger.getLogger(WMI4Java.class.getName()).log(Level.SEVERE, GENERIC_ERROR_MSG, ex);
-			throw new WMIException(ex);
-		}
+            // Remove duplicates and sort the result
+            Set<String> uniqueClasses = new LinkedHashSet<String>(wmiClasses);
+            wmiClasses.clear();
+            wmiClasses.addAll(uniqueClasses);
+            Collections.sort(wmiClasses);
+        } catch (WMIException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new WMIException("Error calling WMI4Java", ex);
+        }
 
-		return wmiClasses;
-	}
+        return wmiClasses;
+    }
 
-	/**
-	 * Query a WMI class and return all the available properties
-	 *
-	 * @param wmiClass
-	 *            the WMI class to query
-	 * @return a list with the name of existing properties in the class
-	 */
-	public List<String> listProperties(String wmiClass) throws WMIException {
-		List<String> foundPropertiesList = new ArrayList<String>();
-		try {
-			String rawData = getWMIStub().listProperties(wmiClass, this.namespace, this.computerName);
+    /**
+     * Queries a WMI class and returns all the available properties.
+     *
+     * @param wmiClass the WMI class to query
+     * @return a list with the names of the existing properties in the class
+     * @throws WMIException if the query fails
+     */
+    public List<String> listProperties(String wmiClass) throws WMIException {
+        List<String> foundPropertiesList = new ArrayList<String>();
 
-			String[] dataStringLines = rawData.split(NEWLINE_REGEX);
+        try {
+            String rawData = getWMIStub().listProperties(
+                    wmiClass, this.namespace, this.computerName);
 
-			for (final String line : dataStringLines) {
-				if (!line.isEmpty()) {
-					foundPropertiesList.add(line.trim());
-				}
-			}
+            if (rawData != null) {
+                for (String line : rawData.split(NEWLINE_REGEX)) {
+                    String property = line.trim();
+                    if (!property.isEmpty() && !property.startsWith("_")) {
+                        foundPropertiesList.add(property);
+                    }
+                }
+            }
 
-			List<String> notAllowed = Arrays.asList(new String[] { "Equals", "GetHashCode", "GetType", "ToString" });
-			foundPropertiesList.removeAll(notAllowed);
+            List<String> notAllowed = Arrays.asList(
+                    "Equals", "GetHashCode", "GetType", "ToString");
+            foundPropertiesList.removeAll(notAllowed);
+        } catch (WMIException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new WMIException("Error calling WMI4Java", ex);
+        }
 
-		} catch (Exception ex) {
-			Logger.getLogger(WMI4Java.class.getName()).log(Level.SEVERE, GENERIC_ERROR_MSG, ex);
-			throw new WMIException(ex);
-		}
-		return foundPropertiesList;
-	}
+        return foundPropertiesList;
+    }
 
-	/**
-	 * Query all the object data for an specific class <br>
-	 * 
-	 * <b>WARNINGN</b> Notice that this method return a flat object. That means
-	 * that if you need to retrieve a list of objects it will not work as
-	 * expected. Every time it find an existing object key it overrides it.
-	 * <p>
-	 * 
-	 * In order to retrieve a list of objects, use instead
-	 * {@link #getWMIObjectList(WMIClass)}
-	 *
-	 * @param wmiClass
-	 *            Enum that contains the most used classes (root/cimv2)
-	 * @return map with the key and the value of all the properties of the
-	 *         object
-	 */
-	public Map<String, String> getWMIObject(WMIClass wmiClass) {
-		return getWMIObject(wmiClass.getName());
-	}
+    /**
+     * Queries all the object data for a specific class.
+     * <p>
+     * <b>WARNING</b> This method returns a flat object. If you need to
+     * retrieve a list of objects, use {@link #getWMIObjectList(WMIClass)}
+     * instead.
+     *
+     * @param wmiClass enum that contains the most used classes (root/cimv2)
+     * @return map with the key and the value of all the properties
+     * @throws WMIException if the query fails
+     */
+    public Map<String, String> getWMIObject(WMIClass wmiClass) {
+        return getWMIObject(wmiClass.getName());
+    }
 
-	/**
-	 * Query all the object data for an specific class <br>
-	 * 
-	 * <b>WARNINGN</b> Notice that this method return a flat object. That means
-	 * that if you need to retrieve a list of objects it will not work as
-	 * expected. Every time it find an existing object key it overrides it.
-	 * <p>
-	 * 
-	 * In order to retrieve a list of objects, use instead
-	 * {@link #getWMIObjectList(String)}
-	 *
-	 * @param wmiClass
-	 *            Enum that contains the most used classes (root/cimv2)
-	 * @return map with the key and the value of all the properties of the
-	 *         object
-	 */
-	public Map<String, String> getWMIObject(String wmiClass) throws WMIException {
-		Map<String, String> foundWMIClassProperties = new HashMap<String, String>();
-		try {
-			String rawData;
-			if (this.properties != null || this.filters != null) {
-				rawData = getWMIStub().queryObject(wmiClass, this.properties, this.filters, this.namespace,
-						this.computerName);
-			} else {
-				rawData = getWMIStub().listObject(wmiClass, this.namespace, this.computerName);
-			}
+    /**
+     * Queries all the object data for a specific class.
+     * <p>
+     * <b>WARNING</b> This method returns a flat object. If you need to
+     * retrieve a list of objects, use {@link #getWMIObjectList(String)}
+     * instead.
+     *
+     * @param wmiClass the WMI class to query
+     * @return map with the key and the value of all the properties
+     * @throws WMIException if the query fails
+     */
+    public Map<String, String> getWMIObject(String wmiClass) throws WMIException {
+        Map<String, String> foundProperties = new LinkedHashMap<String, String>();
+        String rawData = getRawWMIObjectOutput(wmiClass);
+        parseProperties(rawData, foundProperties);
+        return foundProperties;
+    }
 
-			String[] dataStringLines = rawData.split(NEWLINE_REGEX);
+    /**
+     * Queries a list of object data for a specific class.
+     * <p>
+     * This method should be used to retrieve a list of objects instead of a
+     * flat key/value object.
+     *
+     * @param wmiClass enum that contains the most used classes (root/cimv2)
+     * @return list of key/value elements, one per found object
+     * @throws WMIException if the query fails
+     */
+    public List<Map<String, String>> getWMIObjectList(WMIClass wmiClass) {
+        return getWMIObjectList(wmiClass.getName());
+    }
 
-			for (final String line : dataStringLines) {
-				if (!line.isEmpty()) {
-					String[] entry = line.split(":");
-					if (entry != null && entry.length == 2) {
-						foundWMIClassProperties.put(entry[0].trim(), entry[1].trim());
-					}
-				}
-			}
-		} catch (WMIException ex) {
-			Logger.getLogger(WMI4Java.class.getName()).log(Level.SEVERE, GENERIC_ERROR_MSG, ex);
-			throw new WMIException(ex);
-		}
-		return foundWMIClassProperties;
-	}
+    /**
+     * Queries a list of object data for a specific class.
+     * <p>
+     * This method should be used to retrieve a list of objects instead of a
+     * flat key/value object.
+     *
+     * @param wmiClass the WMI class to query
+     * @return list of key/value elements, one per found object
+     * @throws WMIException if the query fails
+     */
+    public List<Map<String, String>> getWMIObjectList(String wmiClass) throws WMIException {
+        List<Map<String, String>> foundObjects = new ArrayList<Map<String, String>>();
+        String rawData = getRawWMIObjectOutput(wmiClass);
 
-	/**
-	 * Query a list of object data for an specific class <br>
-	 * 
-	 * This method should be used to retrieve a list of objects instead of a
-	 * flat key/value object. <br>
-	 * For example, you can use it to retrieve hardware elements information
-	 * (processors, printers, screens, etc)
-	 *
-	 * @param wmiClass
-	 *            Enum that contains the most used classes (root/cimv2)
-	 * @return List of key/value elements. Each element in the list is a found
-	 *         object
-	 */
-	public List<Map<String, String>> getWMIObjectList(WMIClass wmiClass) {
-		return getWMIObjectList(wmiClass.getName());
-	}
+        if (rawData == null || rawData.trim().isEmpty()) {
+            return foundObjects;
+        }
 
-	/**
-	 * Query a list of object data for an specific class <br>
-	 * 
-	 * This method should be used to retrieve a list of objects instead of a
-	 * flat key/value object. <br>
-	 * For example, you can use it to retrieve hardware elements information
-	 * (processors, printers, screens, etc)
-	 *
-	 * @param wmiClass
-	 *            Enum that contains the most used classes (root/cimv2)
-	 * @return List of key/value elements. Each element in the list is a found
-	 *         object
-	 */
-	public List<Map<String, String>> getWMIObjectList(String wmiClass) throws WMIException {
-		List<Map<String, String>> foundWMIClassProperties = new ArrayList<Map<String, String>>();
-		try {
-			String rawData;
-			if (this.properties != null || this.filters != null) {
-				rawData = getWMIStub().queryObject(wmiClass, this.properties, this.filters, this.namespace,
-						this.computerName);
-			} else {
-				rawData = getWMIStub().listObject(wmiClass, this.namespace, this.computerName);
-			}
+        String[] dataStringObjects = rawData.trim().split(OBJECT_SEPARATOR_REGEX);
+        for (String dataStringObject : dataStringObjects) {
+            Map<String, String> objectProperties = new LinkedHashMap<String, String>();
+            parseProperties(dataStringObject, objectProperties);
+            if (!objectProperties.isEmpty()) {
+                foundObjects.add(objectProperties);
+            }
+        }
 
-			String[] dataStringObjects = rawData.split(NEWLINE_REGEX + NEWLINE_REGEX);
-			for (String dataStringObject : dataStringObjects) {
-				String[] dataStringLines = dataStringObject.split(NEWLINE_REGEX);
-				Map<String, String> objectProperties = new HashMap<String, String>();
-				for (final String line : dataStringLines) {
-					if (!line.isEmpty()) {
-						String[] entry = line.split(":");
-						if (entry.length == 2) {
-							objectProperties.put(entry[0].trim(), entry[1].trim());
-						}
-					}
-				}
-				foundWMIClassProperties.add(objectProperties);
-			}
-		} catch (WMIException ex) {
-			Logger.getLogger(WMI4Java.class.getName()).log(Level.SEVERE, GENERIC_ERROR_MSG, ex);
-			throw new WMIException(ex);
+        return foundObjects;
+    }
 
-		}
-		return foundWMIClassProperties;
-	}
+    /**
+     * Queries all the raw object data for a specific class.
+     *
+     * @param wmiClass enum that contains the most used classes (root/cimv2)
+     * @return string with all the properties of the object
+     * @throws WMIException if the query fails
+     */
+    public String getRawWMIObjectOutput(WMIClass wmiClass) {
+        return getRawWMIObjectOutput(wmiClass.getName());
+    }
 
-	/**
-	 * Query all the raw object data for an specific class
-	 *
-	 * @param wmiClass
-	 *            Enum that contains the most used classes (root/cimv2)
-	 * @return string with all the properties of the object
-	 */
-	public String getRawWMIObjectOutput(WMIClass wmiClass) {
-		return getRawWMIObjectOutput(wmiClass.getName());
-	}
+    /**
+     * Queries all the raw object data for a specific class.
+     *
+     * @param wmiClass the name of the class to query
+     * @return string with all the properties of the object
+     * @throws WMIException if the query fails
+     */
+    public String getRawWMIObjectOutput(String wmiClass) throws WMIException {
+        try {
+            String rawData;
+            if (this.properties != null || this.filters != null) {
+                rawData = getWMIStub().queryObject(
+                        wmiClass, this.properties, this.filters,
+                        this.namespace, this.computerName);
+            } else {
+                rawData = getWMIStub().listObject(
+                        wmiClass, this.namespace, this.computerName);
+            }
+            return rawData == null ? "" : rawData;
+        } catch (WMIException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new WMIException("Error calling WMI4Java", ex);
+        }
+    }
 
-	/**
-	 * Query all the raw object data for an specific class
-	 *
-	 * @param wmiClass
-	 *            string with the name of the class to query
-	 * @return string with all the properties of the object
-	 */
-	public String getRawWMIObjectOutput(String wmiClass) throws WMIException {
-		String rawData;
-		try {
-			if (this.properties != null || this.filters != null) {
-				rawData = getWMIStub().queryObject(wmiClass, this.properties, this.filters, this.namespace,
-						this.computerName);
-			} else {
-				rawData = getWMIStub().listObject(wmiClass, this.namespace, this.computerName);
-			}
-		} catch (WMIException ex) {
-			Logger.getLogger(WMI4Java.class.getName()).log(Level.SEVERE, GENERIC_ERROR_MSG, ex);
-			throw new WMIException(ex);
-		}
-		return rawData;
-	}
+    private static void parseProperties(String rawData, Map<String, String> target) {
+        if (rawData == null) {
+            return;
+        }
+
+        for (String line : rawData.split(NEWLINE_REGEX)) {
+            int separator = line.indexOf(':');
+            if (separator < 0) {
+                continue;
+            }
+
+            String key = line.substring(0, separator).trim();
+            if (key.isEmpty()) {
+                continue;
+            }
+
+            String value = line.substring(separator + 1).trim();
+            target.put(key, value);
+        }
+    }
+
+    private static void validateConnectionPart(String value, String description) {
+        if (value.indexOf('"') >= 0
+                || value.indexOf('\r') >= 0
+                || value.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException(
+                    description + " contains invalid characters: " + value);
+        }
+    }
 }
