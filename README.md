@@ -101,8 +101,9 @@ String raw = WMI4Java.get()
 
 WMI4Java supports two interchangeable engines:
 
-* **PowerShell** (default). It uses jPowerShell and requires Windows
-  PowerShell.
+* **PowerShell** (default). It uses jPowerShell and Windows PowerShell
+  (`Get-WMIObject`). If only PowerShell 7 is installed, use the VBScript
+  engine instead.
 * **VBScript**. It creates a temporary `.vbs` file and runs it with
   `cscript.exe`. This engine is useful when PowerShell is unavailable or
   restricted.
