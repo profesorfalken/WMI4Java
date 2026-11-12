@@ -1,93 +1,148 @@
 ![](https://img.shields.io/maven-central/v/com.profesorfalken/WMI4Java.svg)
 ![](https://img.shields.io/github/license/profesorfalken/WMI4Java.svg)
-![](https://travis-ci.org/profesorfalken/WMI4Java.svg)
+![](https://github.com/profesorfalken/WMI4Java/actions/workflows/build.yml/badge.svg)
 
 # WMI4Java
-Java API to perform WMI queries
+Java API to perform WMI queries.
 
-## Installation ##
+## Requirements
 
-To install WMI4Java you can add the dependecy to your software project management tool: http://mvnrepository.com/artifact/com.profesorfalken/WMI4Java/1.6.3
+* Java 8 or newer at runtime.
+* Windows (WMI is a Windows technology).
+* Windows PowerShell for the default engine, or `cscript.exe` for the
+  VBScript engine.
 
-For example, for Maven you have just to add to your pom.xml: 
+## Installation
 
-      <dependency>
-	        <groupId>com.profesorfalken</groupId>
-	        <artifactId>WMI4Java</artifactId>
-	        <version>1.6.3</version>
-        </dependency>
+Add the dependency to your project:
 
-Instead, you can direct download the JAR file and add it to your classpath. 
-https://repo1.maven.org/maven2/com/profesorfalken/WMI4Java/1.6.3/WMI4Java-1.6.3.jar
-
-## Basic Usage ##
-
-#### List all WMI classes names from root/CIMv2 (default namespace) ####
-
-```java
-    List<String> wmiClassesList = WMI4Java.get().listClasses();
+```xml
+<dependency>
+    <groupId>com.profesorfalken</groupId>
+    <artifactId>WMI4Java</artifactId>
+    <version>1.7.0</version>
+</dependency>
 ```
 
-#### List all WMI classes names from root/WMI ####
+Or download the JAR from
+[Maven Central](https://repo1.maven.org/maven2/com/profesorfalken/WMI4Java/1.7.0/WMI4Java-1.7.0.jar).
+The library depends on
+[jPowerShell](https://github.com/profesorfalken/jPowerShell) for the default
+engine.
+
+## Basic Usage
+
+### List all WMI class names from root/cimv2 (default namespace)
 
 ```java
-    List<String> wmiClassesList = WMI4Java.get().namespace("root/WMI").listClasses();
+List<String> wmiClassesList = WMI4Java.get().listClasses();
 ```
 
-#### Get all the properties of a WMI Object ####
+### List all WMI class names from root/WMI
 
 ```java
-    //Example win32_BIOS
-    Map<String, String> wmiObjectProperties = WMI4Java.get().getWMIObject("Win32_BIOS");
+List<String> wmiClassesList = WMI4Java.get().namespace("root/WMI").listClasses();
 ```
 
-
-#### Get a list of WMI Objects ####
-
-When you need to retrieve a list of WMI objects (processors, printers, etc), the flat getWMIObject method is not adequate. 
-In this case you should use the method getWMIObjectList instead.
+### Get all the properties of a WMI object
 
 ```java
-    //Example Win32_PRINTER
-    List<Map<String, String>> wmiObjectListProperties = WMI4Java.get().getWMIObject("Win32_PRINTER");
+// Example: Win32_BIOS
+Map<String, String> wmiObjectProperties = WMI4Java.get().getWMIObject("Win32_BIOS");
 ```
 
-## More Advanced Usage ##
+### Get a list of WMI objects
 
-#### Get raw output in String format ####
+Use `getWMIObjectList` when a class can return more than one object
+(processes, printers, network adapters, etc.):
 
 ```java
-    //Example win32_BIOS
-    Map<String, String> wmiObjectProperties = WMI4Java.get().getRawWMIObjectOutput("Win32_BIOS");
+List<Map<String, String>> printers = WMI4Java.get()
+        .getWMIObjectList("Win32_PRINTER");
 ```
 
-#### Filter results by property value ####
+`getWMIObject` returns a single flat map and is only appropriate for classes
+that return one object.
+
+### Get raw output as a string
 
 ```java
-    //Example get processes named java.exe
-    Map<String, String> wmiObjectProperties = 
-        WMI4Java.get().filters(Arrays.asList("$_.Name -eq \"java.exe\"")).getWMIObject("Win32_Process");
+String raw = WMI4Java.get().getRawWMIObjectOutput("Win32_BIOS");
 ```
 
-#### Get only specific properties ####
-```java
-    //Example get only specific properties from system processes
-    Map<String, String> wmiObjectProperties = 
-        WMI4Java.get()
-            .properties(Arrays.asList("Name", "CommandLine", "ProcessId")).getWMIObject("Win32_Process");
-```
+### Filter results by property value
 
-## How it works ##
+The filter syntax depends on the engine:
 
-WMI4Java uses two different mechanism in order to retrieve WMI information.
-
--By default, it uses jPowerShell (https://github.com/profesorfalken/jPowerShell) to open a PowerShell session and invoke the command.
-
--Instead, we can use an implementation based on VBScript that creates and launches an script on background.
-
-Change the used implementation is really simple. For example, to reproduce the last example using VBScript instead of PowerShell:
+* PowerShell engine: PowerShell `Where-Object` script block.
+* VBScript engine: WQL `WHERE` condition.
 
 ```java
-    //Example win32_BIOS
-    Map<String, String> wmiObjectProperties = WMI4Java.get().VBSEngine().getWMIObject("Win32_BIOS");
+// PowerShell engine
+String processes = WMI4Java.get()
+        .filters(Arrays.asList("$_.Name -eq \"java.exe\""))
+        .getRawWMIObjectOutput("Win32_Process");
+
+// VBScript engine
+String processesVBS = WMI4Java.get().VBSEngine()
+        .filters(Arrays.asList("Name = 'java.exe'"))
+        .getRawWMIObjectOutput("Win32_Process");
 ```
+
+### Get only specific properties
+
+```java
+String raw = WMI4Java.get()
+        .properties(Arrays.asList("Name", "CommandLine", "ProcessId"))
+        .getRawWMIObjectOutput("Win32_Process");
+```
+
+## Engines
+
+WMI4Java supports two interchangeable engines:
+
+* **PowerShell** (default). It uses jPowerShell and requires Windows
+  PowerShell.
+* **VBScript**. It creates a temporary `.vbs` file and runs it with
+  `cscript.exe`. This engine is useful when PowerShell is unavailable or
+  restricted.
+
+Select the VBScript engine explicitly:
+
+```java
+WMI4Java.get().VBSEngine().getWMIObject("Win32_BIOS");
+```
+
+## Error Handling
+
+All query methods throw `WMIException`, an unchecked exception. Scripts are
+checked for a non-zero exit code, and a timeout aborts a script that does not
+finish in time:
+
+* `wmi4java.commandTimeoutMillis` (VBScript, default `30000`)
+* `wmi4java.powershellTimeoutMillis` (PowerShell, default `20000`)
+
+Use `wmi4java.charset` if the output encoding of your system differs from the
+JVM default (for example `-Dwmi4java.charset=UTF-8`). The VBScript engine
+handles `null` and array-valued properties, joining array elements with `|`.
+
+Instances are mutable and are not thread-safe. Create one instance per thread
+or synchronize access when reusing a fluent configuration.
+
+## Building
+
+```bash
+mvn verify
+```
+
+Building requires JDK 11 or newer (the compiler uses `--release 8`). The test
+suite runs parser and script-generation unit tests on every platform; the real
+WMI integration tests run on Windows CI.
+
+## More Info
+
+Project page: https://github.com/profesorfalken/WMI4Java
+
+## License
+
+Apache License, Version 2.0. See [LICENSE](LICENSE).

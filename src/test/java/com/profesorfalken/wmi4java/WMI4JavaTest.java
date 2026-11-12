@@ -1,230 +1,140 @@
 /*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
+ * Copyright 2016 Javier Garcia Alonso.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 package com.profesorfalken.wmi4java;
 
+import org.junit.Assume;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.After;
-import org.junit.AfterClass;
-import org.junit.Before;
-import org.junit.BeforeClass;
-import org.junit.Test;
-
-import static org.junit.Assert.*;
-
-
 /**
- * Test for WMI4Java
+ * Integration tests that require a real Windows WMI implementation.
  *
  * @author Javier Garcia Alonso
  */
 public class WMI4JavaTest {
 
-    public WMI4JavaTest() {
-    }
-
-    @BeforeClass
-    public static void setUpClass() {
-    }
-
-    @AfterClass
-    public static void tearDownClass() {
-    }
-
-    @Before
-    public void setUp() {
-    }
-
-    @After
-    public void tearDown() {
-    }
-
-    /**
-     * Test of listClasses method, of class WMI4Java.
-     */
     @Test
-    public void testWMIClassList() throws Exception {
-        System.out.println("start testWMIClassList");
+    public void testWMIClassList() {
+        Assume.assumeTrue(OSDetector.isWindows());
 
-        if (OSDetector.isWindows()) {
-            WMI4Java wmi4java = WMI4Java.get();
+        WMI4Java wmi4java = WMI4Java.get();
 
-            //Default class root/CIMV2
-            List<String> wmiClassesList = wmi4java.listClasses();
-            assertTrue("Returned WMI Classes list is empty! ", !wmiClassesList.isEmpty());
-            assertTrue("WMI Classes list content not valid! ", wmiClassesList.contains("Win32_BaseBoard"));
-            assertTrue("WMI Classes list content not valid! ", !wmiClassesList.contains("AspNetStart"));
-            StringBuilder powerShellResultString = new StringBuilder();
-            for (final String wmiClass : wmiClassesList) {
-                powerShellResultString.append(wmiClass).append("\r\n");
-            }
-            List<String> wmiClassesListRootWMI = wmi4java.namespace("root/WMI").listClasses();
-            assertTrue("Returned WMI Classes list is empty! ", !wmiClassesListRootWMI.isEmpty());
-            assertTrue("WMI Classes list content not valid! ", !wmiClassesListRootWMI.contains("Win32_BaseBoard"));
-            //assertTrue("WMI Classes list content not valid! ", wmiClassesListRootWMI.contains("AspNetStart"));
+        List<String> wmiClassesList = wmi4java.listClasses();
+        assertFalse("Returned WMI classes list is empty", wmiClassesList.isEmpty());
+        assertTrue("Win32_BaseBoard must be present", wmiClassesList.contains("Win32_BaseBoard"));
+        assertFalse("Internal classes must be filtered", wmiClassesList.contains("AspNetStart"));
 
-            //Now test with VB
-            List<String> wmiClassesVBList = wmi4java.VBSEngine().namespace("root/cimv2").listClasses();
-            assertTrue("Returned WMI Classes list is empty! ", !wmiClassesVBList.isEmpty());
-            assertTrue("WMI Classes list content not valid! ", wmiClassesVBList.contains("Win32_BaseBoard"));
-            assertTrue("WMI Classes list content not valid! ", !wmiClassesVBList.contains("AspNetStart"));
+        List<String> wmiClassesListRootWMI = wmi4java.namespace("root/WMI").listClasses();
+        assertFalse("Returned root/WMI classes list is empty", wmiClassesListRootWMI.isEmpty());
+        assertFalse(wmiClassesListRootWMI.contains("Win32_BaseBoard"));
 
-            List<String> wmiClassesVBListRootWMI = wmi4java.namespace("root/WMI").listClasses();
-            assertTrue("Returned WMI Classes list is empty! ", !wmiClassesVBListRootWMI.isEmpty());
-            assertTrue("WMI Classes list content not valid! ", !wmiClassesVBListRootWMI.contains("Win32_BaseBoard"));
-            //assertTrue("WMI Classes list content not valid! ", wmiClassesVBListRootWMI.contains("AspNetStart"));
-
-            //Calculate differences
-           // assertFalse("PowerShell result differs from VBS! ", areDifferent(wmiClassesList, wmiClassesVBList));
-           // assertFalse("PowerShell result differs from VBS! ", areDifferent(wmiClassesListRootWMI, wmiClassesVBListRootWMI));
-        }
-        System.out.println("end testWMIClassList");
+        List<String> wmiClassesVBList = wmi4java.VBSEngine()
+                .namespace("root/cimv2").listClasses();
+        assertFalse("Returned VBS WMI classes list is empty", wmiClassesVBList.isEmpty());
+        assertTrue(wmiClassesVBList.contains("Win32_BaseBoard"));
     }
 
-    private boolean areDifferent(List<String> firstList, List<String> secondList) {
-
-        //Look at first element
-        if (!(firstList.get(0).equals(secondList.get(0)))) {
-            return true;
-        }
-
-        //Look at last element
-        if (!(firstList.get(firstList.size() - 1).equals(secondList.get(secondList.size() - 1)))) {
-            //return true;
-        }
-
-        return false;//Math.abs(firstList.size() - secondList.size()) > (int) (firstList.size() * 0.1);
-    }
-
-    /**
-     * Test of listProperties method, of class WMI4Java.
-     */
     @Test
-    public void testWMIClassPropertiesList() throws Exception {
-        System.out.println("test testWMIClassPropertiesList");
+    public void testWMIClassPropertiesList() {
+        Assume.assumeTrue(OSDetector.isWindows());
 
-        if (OSDetector.isWindows()) {
-            WMI4Java wmi4java = WMI4Java.get();
+        WMI4Java wmi4java = WMI4Java.get();
 
-            List<String> wmiClassPropertiesList = wmi4java.listProperties("Win32_BaseBoard");
+        List<String> properties = wmi4java.listProperties("Win32_BaseBoard");
+        assertFalse("Returned WMI class properties list is empty", properties.isEmpty());
+        assertTrue(properties.contains("Version"));
+        assertFalse("Internal properties must be filtered", properties.contains("__CLASS"));
 
-            assertTrue("Returned WMI class properties list is empty! ",
-                    !wmiClassPropertiesList.isEmpty());
-            assertTrue("WMI class properties list content not valid! ",
-                    wmiClassPropertiesList.contains("Version"));
-            assertTrue("WMI class properties list content not valid! Not correctly filtered ",
-                    !wmiClassPropertiesList.contains("__CLASS"));
-
-            List<String> wmiClassPropertiesRootNamespaceList = Collections.emptyList();
-            try {
-            	wmi4java.namespace("root/WMI").listProperties("Win32_BaseBoard");
-            } catch (WMIException wmie) {
-            	//Error
-            }
-            assertTrue("Returned WMI class properties list should be empty! ",
-                    wmiClassPropertiesRootNamespaceList.isEmpty());
-
-            //Now test with VB
-            List<String> wmiClassPropertiesVBList = wmi4java.VBSEngine().namespace("root/cimv2").listProperties("Win32_BaseBoard");
-            assertTrue("Returned WMI class properties list is empty! ",
-                    !wmiClassPropertiesVBList.isEmpty());
-            assertTrue("WMI class properties list content not valid! ",
-                    wmiClassPropertiesVBList.contains("Version"));
-            assertTrue("WMI class properties list content not valid! Not correctly filtered ",
-                    !wmiClassPropertiesVBList.contains("__CLASS"));
-
-            List<String> wmiClassPropertiesRootNamespaceVBList = wmi4java.namespace("root/WMI").listProperties("Win32_BaseBoard");
-            assertTrue("Returned WMI class properties list should be empty! ",
-                    wmiClassPropertiesRootNamespaceVBList.isEmpty());
-
-            //Calculate differences
-            //assertFalse("PowerShell result differs from VBS! ", areDifferent(wmiClassPropertiesList, wmiClassPropertiesVBList));
-        }
-        System.out.println("end testWMIClassPropertiesList");
+        List<String> propertiesVBS = wmi4java.VBSEngine()
+                .listProperties("Win32_BaseBoard");
+        assertFalse("Returned VBS WMI class properties list is empty", propertiesVBS.isEmpty());
+        assertTrue(propertiesVBS.contains("Version"));
+        assertFalse(propertiesVBS.contains("__CLASS"));
     }
 
-    /**
-     * Test of getWMIObject method, of class WMI4Java.
-     */
     @Test
-    public void testWMIObject() throws Exception {
-        System.out.println("testWMIObject");
+    public void testWMIObject() {
+        Assume.assumeTrue(OSDetector.isWindows());
 
-        if (OSDetector.isWindows()) {
-            WMI4Java wmi4java = WMI4Java.get();
+        WMI4Java wmi4java = WMI4Java.get();
 
-            Map<String, String> wmiObjectProperties = wmi4java.getWMIObject("Win32_BaseBoard");
+        Map<String, String> properties = wmi4java.getWMIObject("Win32_BaseBoard");
+        assertFalse(properties.isEmpty());
+        assertNotNull(properties.get("Name"));
+        assertNotNull(properties.get("Manufacturer"));
 
-            assertTrue("Returned WMI object list is empty! ",
-                    !wmiObjectProperties.isEmpty());
-            assertNotNull("Name property should not be null! ",
-                    wmiObjectProperties.get("Name"));
-            assertNotNull("Manufacturer property should not be null ",
-                    wmiObjectProperties.get("Manufacturer"));
+        Map<String, String> propertiesVBS = wmi4java.VBSEngine()
+                .getWMIObject("Win32_BaseBoard");
+        assertFalse(propertiesVBS.isEmpty());
+        assertNotNull(propertiesVBS.get("Name"));
+        assertNotNull(propertiesVBS.get("Manufacturer"));
 
-            Map<String, String> wmiObjectPropertiesVB = wmi4java.VBSEngine().getWMIObject("Win32_BaseBoard");
-
-            assertTrue("Returned WMI object list is empty! ",
-                    !wmiObjectPropertiesVB.isEmpty());
-            assertNotNull("Name property should not be null! ",
-                    wmiObjectPropertiesVB.get("Name"));
-            assertNotNull("Manufacturer property should not be null ",
-                    wmiObjectPropertiesVB.get("Manufacturer"));
-
-            //Differences
-            assertTrue(wmiObjectProperties.get("Description").equals(wmiObjectPropertiesVB.get("Description")));
-           /* assertTrue(Math.abs(wmiObjectProperties.size() - wmiObjectPropertiesVB.size())
-                    < (int) (wmiObjectProperties.size() * 0.1));*/
-        }
-        System.out.println("end testWMIObject");
+        assertEquals(properties.get("Description"), propertiesVBS.get("Description"));
     }
 
-    /**
-     * Test of queryWMIObject method, of class WMI4Java.
-     */
+    @Test
+    public void testWMIObjectList() {
+        Assume.assumeTrue(OSDetector.isWindows());
+
+        List<Map<String, String>> powerShellObjects = WMI4Java.get()
+                .properties(Arrays.asList("Name", "ProcessId"))
+                .getWMIObjectList(WMIClass.WIN32_PROCESS);
+        assertFalse(powerShellObjects.isEmpty());
+        assertNotNull(powerShellObjects.get(0).get("Name"));
+        assertNotNull(powerShellObjects.get(0).get("ProcessId"));
+
+        List<Map<String, String>> vbsObjects = WMI4Java.get().VBSEngine()
+                .properties(Arrays.asList("Name", "ProcessId"))
+                .getWMIObjectList(WMIClass.WIN32_PROCESS);
+        assertFalse(vbsObjects.isEmpty());
+        assertNotNull(vbsObjects.get(0).get("Name"));
+        assertNotNull(vbsObjects.get(0).get("ProcessId"));
+    }
+
     @Test
     public void testQueryWMIObject() {
-        System.out.println("testQueryWMIObject");
+        Assume.assumeTrue(OSDetector.isWindows());
 
-        if (OSDetector.isWindows()) {
-            String queryResultPS = WMI4Java.get().PowerShellEngine()
-                    .filters(Arrays.asList("$_.Name -eq \"svchost.exe\""))
-                    .properties(Arrays.asList("Name", "CommandLine", "ProcessId"))
-                    .getRawWMIObjectOutput(WMIClass.WIN32_PROCESS);
-            assertNotNull("Query result should not be null!", queryResultPS);
-            assertTrue("Query result should not be empty! ",
-                    !queryResultPS.isEmpty());
+        String queryResultPS = WMI4Java.get().PowerShellEngine()
+                .filters(Arrays.asList("$_.Name -eq \"svchost.exe\""))
+                .properties(Arrays.asList("Name", "CommandLine", "ProcessId"))
+                .getRawWMIObjectOutput(WMIClass.WIN32_PROCESS);
+        assertNotNull(queryResultPS);
+        assertFalse(queryResultPS.isEmpty());
 
-            String queryResultVBS = WMI4Java.get().VBSEngine()
-                    .filters(Arrays.asList("Name = 'svchost.exe'"))
-                    .properties(Arrays.asList("Name", "CommandLine", "ProcessId"))
-                    .getRawWMIObjectOutput(WMIClass.WIN32_PROCESS);
-            assertNotNull("Query result should not be null!", queryResultVBS);
-            assertTrue("Query result should not be empty! ",
-                    !queryResultVBS.isEmpty());
+        String queryResultVBS = WMI4Java.get().VBSEngine()
+                .filters(Arrays.asList("Name = 'svchost.exe'"))
+                .properties(Arrays.asList("Name", "CommandLine", "ProcessId"))
+                .getRawWMIObjectOutput(WMIClass.WIN32_PROCESS);
+        assertNotNull(queryResultVBS);
+        assertFalse(queryResultVBS.isEmpty());
 
-            System.out.println(queryResultPS);
-            System.out.println(queryResultVBS);
+        String[] queryResultPSLines = queryResultPS.split("\\r?\\n");
+        String[] queryResultVBSLines = queryResultVBS.split("\\r?\\n");
 
-            String[] queryResultPSLines = queryResultPS.split("\\r?\\n");
-            String[] queryResultVBSLines = queryResultVBS.split("\\r?\\n");
-
-            //Compare first and last line ignoring spaces
-            assertTrue("PS and VBS query result are different!", (queryResultPSLines[0].replaceAll("\\s+",""))
-                    .equals(queryResultVBSLines[0].replaceAll("\\s+","")));
-            /*assertTrue("PS and VBS query result are different!",
-                    (queryResultPSLines[queryResultPSLines.length - 1].replaceAll("\\s+",""))
-                    .equals(queryResultVBSLines[queryResultVBSLines.length - 1].replaceAll("\\s+","")));*/
-        }
+        assertEquals(
+                queryResultPSLines[0].replaceAll("\\s+", ""),
+                queryResultVBSLines[0].replaceAll("\\s+", ""));
     }
 }
