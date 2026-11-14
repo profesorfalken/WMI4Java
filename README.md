@@ -130,20 +130,6 @@ handles `null` and array-valued properties, joining array elements with `|`.
 Instances are mutable and are not thread-safe. Create one instance per thread
 or synchronize access when reusing a fluent configuration.
 
-## Building
-
-```bash
-mvn verify
-```
-
-Building requires JDK 11 or newer (the compiler uses `--release 8`). The test
-suite runs parser and script-generation unit tests on every platform; the real
-WMI integration tests run on Windows CI.
-
-## More Info
-
-Project page: https://github.com/profesorfalken/WMI4Java
-
 ## License
 
 Apache License, Version 2.0. See [LICENSE](LICENSE).
