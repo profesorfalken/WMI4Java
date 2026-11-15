@@ -114,6 +114,14 @@ Select the VBScript engine explicitly:
 WMI4Java.get().VBSEngine().getWMIObject("Win32_BIOS");
 ```
 
+## Remote WMI and WinRM
+
+Remote access is performed through WMI over DCOM: `computerName(...)` is passed
+to `Get-WmiObject -ComputerName` in the PowerShell engine or to the
+`winmgmts:!\\host/root/cimv2` moniker in VBScript. WinRM/WSMan is **out of
+scope** for WMI4Java; use `Invoke-Command` or a `Get-CimInstance` session over
+WSMan if you need WinRM.
+
 ## Error Handling
 
 All query methods throw `WMIException`, an unchecked exception. Scripts are
