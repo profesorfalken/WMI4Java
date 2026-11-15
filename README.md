@@ -1,6 +1,8 @@
 ![](https://img.shields.io/maven-central/v/com.profesorfalken/WMI4Java.svg)
+[![CI](https://github.com/profesorfalken/WMI4Java/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/profesorfalken/WMI4Java/actions/workflows/build.yml)
+[![Javadoc](https://javadoc.io/badge2/com.profesorfalken/WMI4Java/javadoc.svg)](https://javadoc.io/doc/com.profesorfalken/WMI4Java)
+![](https://img.shields.io/badge/Java-8%2B-orange)
 ![](https://img.shields.io/github/license/profesorfalken/WMI4Java.svg)
-![](https://github.com/profesorfalken/WMI4Java/actions/workflows/build.yml/badge.svg)
 
 # WMI4Java
 Java API to perform WMI queries.
