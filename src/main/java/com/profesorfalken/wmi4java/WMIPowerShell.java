@@ -37,6 +37,8 @@ class WMIPowerShell implements WMIStub {
     private static final String GETWMIOBJECT_COMMAND = "Get-WMIObject ";
     private static final String EXCLUDE_INTERNAL_PROPERTIES = " -ExcludeProperty \"_*\"";
 
+    private static final String OUT_STRING_WIDTH = " | Out-String -Width 8192";
+
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
     /**
@@ -85,7 +87,7 @@ class WMIPowerShell implements WMIStub {
             String computerName) {
         return initCommand(wmiClass, namespace, computerName)
                 + " | Select-Object *" + EXCLUDE_INTERNAL_PROPERTIES
-                + " | Format-List *";
+                + " | Format-List *" + OUT_STRING_WIDTH;
     }
 
     static String buildQueryCommand(String wmiClass, List<String> wmiProperties,
@@ -113,7 +115,8 @@ class WMIPowerShell implements WMIStub {
         command.append(" | Select-Object ")
                 .append(WMI4JavaUtil.join(", ", properties))
                 .append(EXCLUDE_INTERNAL_PROPERTIES)
-                .append(" | Format-List *");
+                .append(" | Format-List *")
+                .append(OUT_STRING_WIDTH);
         return command.toString();
     }
 

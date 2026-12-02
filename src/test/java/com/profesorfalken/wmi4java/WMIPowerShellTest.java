@@ -49,6 +49,16 @@ public class WMIPowerShellTest {
         assertTrue(filterIndex >= 0);
         assertTrue(selectIndex > filterIndex);
         assertTrue(command.contains("Format-List *"));
+        assertTrue(command.contains("Out-String -Width 8192"));
+    }
+
+    @Test
+    public void listObjectCommandUsesWideOutput() {
+        String command = WMIPowerShell.buildListObjectCommand(
+                "Win32_BaseBoard", "root/cimv2", ".");
+
+        assertTrue(command.contains("Format-List *"));
+        assertTrue(command.contains("Out-String -Width 8192"));
     }
 
     @Test(expected = IllegalArgumentException.class)

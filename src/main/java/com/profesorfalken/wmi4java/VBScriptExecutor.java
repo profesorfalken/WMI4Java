@@ -22,6 +22,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -30,11 +33,20 @@ import java.util.concurrent.atomic.AtomicReference;
  * standard output and standard error, enforces a timeout and checks the
  * process exit code.
  *
+ * <p>By default the script is executed with {@code //U} and its output is
+ * decoded as UTF-16LE, which preserves non-ASCII characters independently of
+ * the Windows code page. Set {@code -Dwmi4java.charset=...} to use the legacy
+ * non-Unicode output mode with an explicit charset.</p>
+ *
  * @author Javier Garcia Alonso
  */
 final class VBScriptExecutor implements ScriptExecutor {
 
     private static final String CRLF = "\r\n";
+
+    private static final String UNICODE_SWITCH = "//U";
+
+    private static final String BYTE_ORDER_MARK = "\uFEFF";
 
     /**
      * Maximum time a VBScript may run before it is forcibly destroyed.
@@ -44,11 +56,15 @@ final class VBScriptExecutor implements ScriptExecutor {
 
     private static final long READER_JOIN_MILLIS = 2000L;
 
+    private static final String CONFIGURED_CHARSET = System.getProperty("wmi4java.charset");
+
+    private static final boolean USE_UNICODE_OUTPUT = shouldUseUnicodeOutput(CONFIGURED_CHARSET);
+
     /**
-     * Charset used to decode script output. Override with the
-     * {@code wmi4java.charset} system property.
+     * Charset used to decode script output. UTF-16LE for the default Unicode
+     * mode, or the explicitly configured charset.
      */
-    private static final Charset COMMAND_CHARSET = resolveCharset();
+    private static final Charset COMMAND_CHARSET = resolveOutputCharset(CONFIGURED_CHARSET);
 
     @Override
     public String execute(String script) throws WMIException {
@@ -62,7 +78,7 @@ final class VBScriptExecutor implements ScriptExecutor {
             }
 
             ProcessBuilder processBuilder = new ProcessBuilder(
-                    "cmd.exe", "/C", "cscript.exe", "/NoLogo", tmpFile.getAbsolutePath());
+                    buildCommand(tmpFile, USE_UNICODE_OUTPUT));
             processBuilder.redirectErrorStream(true);
             process = processBuilder.start();
             closeProcessInput(process);
@@ -91,7 +107,7 @@ final class VBScriptExecutor implements ScriptExecutor {
             }
 
             int exitCode = process.exitValue();
-            String output = collector.getOutput();
+            String output = stripByteOrderMark(collector.getOutput());
 
             if (exitCode != 0) {
                 throw new WMIException("WMI script failed with exit code " + exitCode
@@ -114,6 +130,72 @@ final class VBScriptExecutor implements ScriptExecutor {
         }
     }
 
+    /**
+     * Builds the command used to execute a VBScript.
+     *
+     * @param scriptFile script to execute
+     * @param unicodeOutput whether {@code cscript //U} must be used
+     * @return command and arguments
+     */
+    static List<String> buildCommand(File scriptFile, boolean unicodeOutput) {
+        List<String> command = new ArrayList<String>();
+        command.add("cmd.exe");
+        command.add("/C");
+        command.add("cscript.exe");
+        if (unicodeOutput) {
+            command.add(UNICODE_SWITCH);
+        }
+        command.add("/NoLogo");
+        command.add(scriptFile.getAbsolutePath());
+        return command;
+    }
+
+    /**
+     * Decides whether Unicode output is used for the configured charset.
+     * No charset, {@code UTF-16} and {@code UTF-16LE} select Unicode output;
+     * any other charset explicitly selects the legacy mode.
+     *
+     * @param charsetName configured charset, or {@code null}
+     * @return {@code true} when {@code cscript //U} should be used
+     */
+    static boolean shouldUseUnicodeOutput(String charsetName) {
+        if (charsetName == null || charsetName.trim().isEmpty()) {
+            return true;
+        }
+        String value = charsetName.trim();
+        return "UTF-16".equalsIgnoreCase(value) || "UTF-16LE".equalsIgnoreCase(value);
+    }
+
+    /**
+     * Resolves the charset used to decode script output.
+     *
+     * @param charsetName configured charset, or {@code null}
+     * @return UTF-16LE for Unicode mode, otherwise the configured/default charset
+     */
+    static Charset resolveOutputCharset(String charsetName) {
+        if (shouldUseUnicodeOutput(charsetName)) {
+            return StandardCharsets.UTF_16LE;
+        }
+        try {
+            return Charset.forName(charsetName.trim());
+        } catch (RuntimeException ex) {
+            return Charset.defaultCharset();
+        }
+    }
+
+    /**
+     * Removes a leading byte-order mark, which {@code cscript //U} may emit.
+     *
+     * @param output raw script output
+     * @return output without a leading BOM
+     */
+    static String stripByteOrderMark(String output) {
+        if (output != null && output.startsWith(BYTE_ORDER_MARK)) {
+            return output.substring(BYTE_ORDER_MARK.length());
+        }
+        return output;
+    }
+
     private static void closeProcessInput(Process process) {
         try {
             process.getOutputStream().close();
@@ -125,18 +207,6 @@ final class VBScriptExecutor implements ScriptExecutor {
     private static long resolveTimeout() {
         long timeout = Long.getLong("wmi4java.commandTimeoutMillis", 30000L);
         return timeout > 0 ? timeout : 30000L;
-    }
-
-    private static Charset resolveCharset() {
-        String charsetName = System.getProperty("wmi4java.charset");
-        if (charsetName != null && !charsetName.trim().isEmpty()) {
-            try {
-                return Charset.forName(charsetName);
-            } catch (RuntimeException ex) {
-                // Fall back to the platform charset below.
-            }
-        }
-        return Charset.defaultCharset();
     }
 
     /**
