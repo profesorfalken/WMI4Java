@@ -22,15 +22,24 @@ Add the dependency to your project:
 <dependency>
     <groupId>com.profesorfalken</groupId>
     <artifactId>WMI4Java</artifactId>
-    <version>1.7.0</version>
+    <version>1.7.1</version>
 </dependency>
 ```
 
 Or download the JAR from
-[Maven Central](https://repo1.maven.org/maven2/com/profesorfalken/WMI4Java/1.7.0/WMI4Java-1.7.0.jar).
+[Maven Central](https://repo1.maven.org/maven2/com/profesorfalken/WMI4Java/1.7.1/WMI4Java-1.7.1.jar).
 The library depends on
 [jPowerShell](https://github.com/profesorfalken/jPowerShell) for the default
 engine.
+
+## What's new in 1.7.1
+
+* VBScript output now uses `cscript //U` and UTF-16LE by default, preserving
+  non-ASCII characters regardless of the Windows code page.
+* `wmi4java.charset` remains available as an explicit legacy encoding mode.
+* PowerShell object output uses `Out-String -Width 8192`, preventing long
+  values from being wrapped or truncated by `Format-List`.
+* Includes the README updates for WinRM scope and project badges.
 
 ## Basic Usage
 
@@ -133,9 +142,12 @@ finish in time:
 * `wmi4java.commandTimeoutMillis` (VBScript, default `30000`)
 * `wmi4java.powershellTimeoutMillis` (PowerShell, default `20000`)
 
-Use `wmi4java.charset` if the output encoding of your system differs from the
-JVM default (for example `-Dwmi4java.charset=UTF-8`). The VBScript engine
-handles `null` and array-valued properties, joining array elements with `|`.
+By default the VBScript engine runs `cscript` with `//U` and decodes the output
+as UTF-16LE. If you need the legacy non-Unicode mode, set
+`wmi4java.charset` to the Windows code page (for example
+`-Dwmi4java.charset=windows-1251`); in that case `//U` is not used. The values
+`UTF-16` and `UTF-16LE` keep Unicode mode enabled. The VBScript engine handles
+`null` and array-valued properties, joining array elements with `|`.
 
 Instances are mutable and are not thread-safe. Create one instance per thread
 or synchronize access when reusing a fluent configuration.
