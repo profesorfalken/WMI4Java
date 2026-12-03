@@ -15,6 +15,7 @@
  */
 package com.profesorfalken.wmi4java;
 
+import org.junit.Assume;
 import org.junit.Test;
 
 import java.io.File;
@@ -67,5 +68,12 @@ public class VBScriptExecutorTest {
     public void byteOrderMarkIsRemoved() {
         assertEquals("Name: value", VBScriptExecutor.stripByteOrderMark("\uFEFFName: value"));
         assertEquals("Name: value", VBScriptExecutor.stripByteOrderMark("Name: value"));
+    }
+
+    @Test
+    public void executesTrivialScriptOnWindows() throws Exception {
+        Assume.assumeTrue(OSDetector.isWindows());
+
+        assertEquals("hello", new VBScriptExecutor().execute("WScript.Echo \"hello\"\r\n"));
     }
 }
