@@ -15,18 +15,15 @@
  */
 package com.profesorfalken.wmi4java;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Default VBScript executor. It launches {@code cscript.exe}, captures both
@@ -38,11 +35,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * the Windows code page. Set {@code -Dwmi4java.charset=...} to use the legacy
  * non-Unicode output mode with an explicit charset.</p>
  *
+ * <p>Output is redirected to a temporary file because {@code cscript //U} only
+ * emits Unicode when its output is redirected, not when it is connected to a
+ * pipe.</p>
+ *
  * @author Javier Garcia Alonso
  */
 final class VBScriptExecutor implements ScriptExecutor {
-
-    private static final String CRLF = "\r\n";
 
     private static final String UNICODE_SWITCH = "//U";
 
@@ -53,8 +52,6 @@ final class VBScriptExecutor implements ScriptExecutor {
      * Override with the {@code wmi4java.commandTimeoutMillis} system property.
      */
     private static final long COMMAND_TIMEOUT_MILLIS = resolveTimeout();
-
-    private static final long READER_JOIN_MILLIS = 2000L;
 
     private static final String CONFIGURED_CHARSET = System.getProperty("wmi4java.charset");
 
@@ -68,25 +65,24 @@ final class VBScriptExecutor implements ScriptExecutor {
 
     @Override
     public String execute(String script) throws WMIException {
-        File tmpFile = null;
+        File scriptFile = null;
+        File outputFile = null;
         Process process = null;
 
         try {
-            tmpFile = File.createTempFile("wmi4java", ".vbs");
-            try (FileWriter writer = new FileWriter(tmpFile)) {
+            scriptFile = File.createTempFile("wmi4java", ".vbs");
+            try (FileWriter writer = new FileWriter(scriptFile)) {
                 writer.write(script);
             }
 
+            outputFile = File.createTempFile("wmi4java", ".out");
+
             ProcessBuilder processBuilder = new ProcessBuilder(
-                    buildCommand(tmpFile, USE_UNICODE_OUTPUT));
+                    buildCommand(scriptFile, USE_UNICODE_OUTPUT));
             processBuilder.redirectErrorStream(true);
+            processBuilder.redirectOutput(outputFile);
             process = processBuilder.start();
             closeProcessInput(process);
-
-            StreamCollector collector = new StreamCollector(process.getInputStream());
-            Thread reader = new Thread(collector, "wmi4java-cscript-reader");
-            reader.setDaemon(true);
-            reader.start();
 
             if (!process.waitFor(COMMAND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly();
@@ -95,19 +91,9 @@ final class VBScriptExecutor implements ScriptExecutor {
                         + COMMAND_TIMEOUT_MILLIS + " ms");
             }
 
-            reader.join(READER_JOIN_MILLIS);
-
-            if (reader.isAlive()) {
-                throw new WMIException("Timed out while reading WMI script output");
-            }
-
-            if (collector.getReadError() != null) {
-                throw new WMIException("Error reading WMI script output",
-                        collector.getReadError());
-            }
-
             int exitCode = process.exitValue();
-            String output = stripByteOrderMark(collector.getOutput());
+            String output = stripByteOrderMark(new String(
+                    Files.readAllBytes(outputFile.toPath()), COMMAND_CHARSET));
 
             if (exitCode != 0) {
                 throw new WMIException("WMI script failed with exit code " + exitCode
@@ -124,9 +110,8 @@ final class VBScriptExecutor implements ScriptExecutor {
             }
             throw new WMIException("Interrupted while executing WMI script", ex);
         } finally {
-            if (tmpFile != null && !tmpFile.delete()) {
-                tmpFile.deleteOnExit();
-            }
+            deleteQuietly(scriptFile);
+            deleteQuietly(outputFile);
         }
     }
 
@@ -204,53 +189,14 @@ final class VBScriptExecutor implements ScriptExecutor {
         }
     }
 
+    private static void deleteQuietly(File file) {
+        if (file != null && !file.delete()) {
+            file.deleteOnExit();
+        }
+    }
+
     private static long resolveTimeout() {
         long timeout = Long.getLong("wmi4java.commandTimeoutMillis", 30000L);
         return timeout > 0 ? timeout : 30000L;
-    }
-
-    /**
-     * Reads process output in a separate thread so that a full pipe buffer can
-     * never deadlock the child process. Blank lines are preserved because the
-     * WMI object-list parser uses them as object separators.
-     */
-    private static final class StreamCollector implements Runnable {
-
-        private final BufferedReader reader;
-        private final StringBuffer output = new StringBuffer();
-        private final AtomicReference<IOException> readError = new AtomicReference<IOException>();
-
-        private StreamCollector(InputStream inputStream) {
-            this.reader = new BufferedReader(
-                    new InputStreamReader(inputStream, COMMAND_CHARSET));
-        }
-
-        @Override
-        public void run() {
-            try {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append(CRLF);
-                }
-            } catch (IOException ex) {
-                readError.set(ex);
-            } finally {
-                try {
-                    reader.close();
-                } catch (IOException ex) {
-                    if (readError.get() == null) {
-                        readError.set(ex);
-                    }
-                }
-            }
-        }
-
-        private String getOutput() {
-            return output.toString();
-        }
-
-        private IOException getReadError() {
-            return readError.get();
-        }
     }
 }
